@@ -35,8 +35,8 @@ stack hmr on
 ```
 
 Each `.go` save triggers a debounced `go install .` and signals each
-opted-in TUI panel to re-exec onto the new binary within ~600 ms — no need for manual `go install` +
-`stack close && stack open` cycles. Build errors stream to
+opted-in TUI panel to re-exec onto the new binary within ~600 ms — no
+need for manual `go install` + `stack close && stack open` cycles. Build errors stream to
 `~/.stack/hmr.log`; if the TUI stops updating after a save, tail the log.
 
 Only fall back to manual rebuild when:
@@ -65,9 +65,12 @@ rest of stack one `Backend`. Things to know when touching the panel:
   the panel's own resizes — are ignored on purpose. `stack tui reflow`
   forces a reflow by signal.
 - **Other processes reach a TUI by signal, not through the multiplexer.**
-  Each TUI registers in `~/.stack/panels/<pid>.json` (session, placement,
-  HMR opt-in). `SIGUSR1` re-execs it (HMR, `r`, resume-retarget, which
-  rewrites the entry's session first); `SIGUSR2` forces a reflow.
+  Each TUI registers in `~/.stack/panels/<pid>.json` (session, HMR
+  opt-in, pane and server, plus the process start time so a reused pid
+  is never signalled) and is that file's only writer. `SIGUSR1` re-execs
+  it (HMR; resume-retarget, which first leaves a `<pid>.session`
+  override); `r` takes the same re-exec path in-process. `SIGUSR2`
+  forces a reflow.
 - **Rex specifics.** Panels are found by the block label `stack-tui`,
   always scoped to a window. Rex reports no window size in cells and sizes
   splits by ratio: window size is fitted from the panel's and main pane's
@@ -89,8 +92,8 @@ rex capture -b <block-id> | cat -n             # Rex
 `cat -n` numbers the lines so layout shifts are obvious — off-by-one gap
 rows, missing blank separators between sections, wrong scroll offsets, the
 empty-state vs non-empty-state divergence all show up immediately. Counting
-the rows in the diff between what `View()` emits and what the multiplexer actually shows
-has caught several layout bugs in this codebase. The cost is one bash call;
+the rows in the diff between what `View()` emits and what the multiplexer
+actually shows has caught several layout bugs in this codebase. The cost is one bash call;
 the alternative is shipping a layout bug and finding out from a user.
 
 Capture both states when the change touches a conditional path (e.g., the

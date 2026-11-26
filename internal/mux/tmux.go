@@ -103,9 +103,10 @@ func (t *tmuxBackend) windowPanes() ([]tmuxPane, error) {
 	return panes, nil
 }
 
-// mainPane is the largest non-panel pane in this process's window, other
-// than this process's own. Splitting from it (rather than the active
-// pane) keeps a small active pane from clamping the new panel's size.
+// mainPane is the largest non-panel pane in this process's window — the
+// agent's pane, typically, including when the agent is the caller.
+// Splitting from it (rather than the active pane) keeps a small active
+// pane from clamping the new panel's size.
 func (t *tmuxBackend) mainPane() (string, error) {
 	panes, err := t.windowPanes()
 	if err != nil {
@@ -113,7 +114,7 @@ func (t *tmuxBackend) mainPane() (string, error) {
 	}
 	best := tmuxPane{}
 	for _, p := range panes {
-		if p.panel || p.id == t.pane {
+		if p.panel {
 			continue
 		}
 		if best.id == "" || p.cols*p.rows > best.cols*best.rows {
@@ -121,8 +122,8 @@ func (t *tmuxBackend) mainPane() (string, error) {
 		}
 	}
 	if best.id == "" {
-		// The only candidate is our own pane (the agent's pane, when
-		// spawning from it).
+		// Only panels here: when called from the panel itself, it is
+		// alone in the window.
 		if t.pane == "" {
 			return "", errors.New("no pane to split")
 		}
@@ -169,14 +170,10 @@ func (t *tmuxBackend) Spawn(bin, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	cols, rows, _ := t.WindowDims()
-	p := Decide(cols, rows)
-	size := TopRows
-	if p == Right {
-		size = RightWidthFor(cols)
-	}
+	p, size := initialLayout(t.WindowDims())
 	args := append([]string{"split-window", "-d"}, splitFlags(p, size)...)
-	args = append(args, "-t", main, "-P", "-F", "#{pane_id}", PanelCommand(bin, sessionID, p))
+	argv := shellQuoteAll(PanelArgv(bin, sessionID, p, true))
+	args = append(args, "-t", main, "-P", "-F", "#{pane_id}", strings.Join(argv, " "))
 	paneID, err := tmuxOut(args...)
 	if err != nil {
 		return err
@@ -225,36 +222,13 @@ func (t *tmuxBackend) Resize(p Placement, size int) error {
 	return exec.Command("tmux", "resize-pane", "-t", t.pane, flag, strconv.Itoa(size)).Run()
 }
 
-// PanelCommand is the shell command line a multiplexer runs in a new
-// panel. The session id travels as a flag rather than an environment
-// variable because Rex blocks don't inherit the spawner's environment.
-func PanelCommand(bin, sessionID string, p Placement) string {
-	return strings.Join(shellQuoteAll(PanelArgv(bin, sessionID, p)), " ")
-}
-
-// PanelArgv is PanelCommand as an argument vector.
-func PanelArgv(bin, sessionID string, p Placement) []string {
-	argv := []string{bin, "tui", "--panel", "--placement", p.String()}
-	if sessionID != "" {
-		argv = append(argv, "--session", sessionID)
-	}
-	return argv
-}
-
-func shellQuoteAll(args []string) []string {
-	out := make([]string, len(args))
-	for i, a := range args {
-		out[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
-	}
-	return out
-}
-
-// RemoveLegacyResizeHooks unsets the tmux hooks older versions of stack
+// RemoveLegacyResizeHooks unsets the tmux hooks stack 0.2.9 and earlier
 // installed to drive reflow from outside the TUI: window-resized hooks
 // (window scope) and client-resized hooks (session scope) that run
 // "<bin> tui reflow" or "<bin> reflow". The TUI now reflows itself, so
 // left in place they'd only add a second, redundant reflow. No-op
-// outside tmux.
+// outside tmux. Compatibility shim: drop after the 0.3 series, along with
+// cmd_reflow's positional-argument no-op.
 func RemoveLegacyResizeHooks(bin string) {
 	if Detect() != Tmux {
 		return
@@ -275,9 +249,11 @@ func RemoveLegacyResizeHooks(bin string) {
 
 // legacyHooks returns the hook slots (e.g. "window-resized[1]") in
 // show-hooks output whose command references "<bin> tui reflow" or
-// "<bin> reflow", in the order they appear.
+// "<bin> reflow", in the order they appear. The window-resized form is
+// also matched by its distinctive argument rather than the binary path,
+// so hooks installed by a stack binary at another path go too.
 func legacyHooks(showHooks, bin string) []string {
-	markers := []string{bin + " tui reflow", bin + " reflow"}
+	markers := []string{" tui reflow #{window_id}", bin + " tui reflow", bin + " reflow"}
 	var out []string
 	for _, line := range strings.Split(showHooks, "\n") {
 		if !strings.HasPrefix(line, "window-resized") && !strings.HasPrefix(line, "client-resized") {

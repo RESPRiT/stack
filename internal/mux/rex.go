@@ -11,10 +11,10 @@ import (
 	"strings"
 )
 
-// PanelLabel is the Rex block label that marks a stack panel. Rex has no
+// panelLabel is the Rex block label that marks a stack panel. Rex has no
 // per-block user options, so discovery goes by label, always scoped to a
 // window (every window's panel carries the same label).
-const PanelLabel = "stack-tui"
+const panelLabel = "stack-tui"
 
 // rexBackend implements Backend with the rex CLI. Session-scoped
 // subcommands get `-s $REX_BLOCK`: Rex resolves a block id to the
@@ -207,7 +207,7 @@ func (r *rexBackend) IsPanel() bool {
 			Label string `json:"label"`
 		} `json:"block"`
 	}
-	return json.Unmarshal(out, &info) == nil && info.Block.Label == PanelLabel
+	return json.Unmarshal(out, &info) == nil && info.Block.Label == panelLabel
 }
 
 func (r *rexBackend) Panels(scope Scope) ([]Panel, error) {
@@ -221,7 +221,7 @@ func (r *rexBackend) Panels(scope Scope) ([]Panel, error) {
 			continue
 		}
 		for _, b := range w.blocks {
-			if b.label == PanelLabel {
+			if b.label == panelLabel {
 				panels = append(panels, Panel{ID: b.id, WindowID: w.id})
 			}
 		}
@@ -229,12 +229,13 @@ func (r *rexBackend) Panels(scope Scope) ([]Panel, error) {
 	return panels, nil
 }
 
-// mainBlock is the largest tiled non-panel block in w other than this
-// process's own; this process's own block if there is no other.
+// mainBlock is the largest tiled non-panel block in w — the agent's
+// block, typically, including when the agent is the caller; this
+// process's own block if there is no other.
 func (r *rexBackend) mainBlock(w rexWindow) rexBlock {
 	var best rexBlock
 	for _, b := range w.blocks {
-		if !b.tiled || b.label == PanelLabel || b.id == r.block {
+		if !b.tiled || b.label == panelLabel {
 			continue
 		}
 		if best.id == "" || b.rect[2]*b.rect[3] > best.rect[2]*best.rect[3] {
@@ -344,17 +345,16 @@ func (r *rexBackend) Spawn(bin, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	cols, rows := int(math.Round(g.cols.cells)), int(math.Round(g.rows.cells))
-	p := Decide(cols, rows)
+	p, size := initialLayout(int(math.Round(g.cols.cells)), int(math.Round(g.rows.cells)), true)
 	// --ratio is the new block's percentage of the anchor's space.
-	split, frac := "above", g.rows.fraction(TopRows)/g.main.rect[3]
+	split, frac := "above", g.rows.fraction(size)/g.main.rect[3]
 	if p == Right {
-		split, frac = "right", g.cols.fraction(RightWidthFor(cols))/g.main.rect[2]
+		split, frac = "right", g.cols.fraction(size)/g.main.rect[2]
 	}
 	pct := int(math.Round(clampRatio(frac) * 100))
 	args := []string{"split", "-s", r.block, "-b", g.main.id, "--split=" + split,
-		"--ratio", strconv.Itoa(pct), "--focus=false", "--label", PanelLabel, "--"}
-	_, err = r.run(append(args, PanelArgv(bin, sessionID, p)...)...)
+		"--ratio", strconv.Itoa(pct), "--focus=false", "--label", panelLabel, "--"}
+	_, err = r.run(append(args, PanelArgv(bin, sessionID, p, true)...)...)
 	return err
 }
 

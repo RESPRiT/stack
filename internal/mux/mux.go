@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 // Kind names a multiplexer.
@@ -146,30 +147,53 @@ func PaneWidth() (int, bool) {
 }
 
 // EnsureRunning spawns a panel for sessionID if this process is in a
-// multiplexer and no panel exists yet in its window. "Its window" is
-// the one holding this process's pane, so a push from a pane in a
-// background window spawns the panel there, not in whichever window is
-// in front.
-func EnsureRunning(sessionID string) error {
+// multiplexer and no panel exists yet in its window, and reports whether
+// it spawned one. "Its window" is the one holding this process's pane,
+// so a push from a pane in a background window spawns the panel there,
+// not in whichever window is in front.
+func EnsureRunning(sessionID string) (bool, error) {
 	b := Current()
 	if b == nil {
-		return nil
+		return false, nil
 	}
 	panels, err := b.Panels(ScopeWindow)
 	if err != nil || len(panels) > 0 {
-		return err
+		return false, err
 	}
 	bin, err := os.Executable()
 	if err != nil {
-		return err
+		return false, err
 	}
-	return b.Spawn(bin, sessionID)
+	return true, b.Spawn(bin, sessionID)
+}
+
+// PanelArgv is the command a panel runs: `<bin> tui --placement <p>`,
+// plus --panel for a multiplexer panel and --session when known. The
+// session id travels as a flag rather than an environment variable
+// because Rex blocks don't inherit the spawner's environment.
+func PanelArgv(bin, sessionID string, p Placement, panel bool) []string {
+	argv := []string{bin, "tui", "--placement", p.String()}
+	if panel {
+		argv = append(argv, "--panel")
+	}
+	if sessionID != "" {
+		argv = append(argv, "--session", sessionID)
+	}
+	return argv
+}
+
+func shellQuoteAll(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	return out
 }
 
 // Pane sizing — chosen to fit a typical stack (~5 visible topics + chrome)
 // without crowding the agent's main pane.
 const (
-	TopRows   = 12
+	topRows   = 12
 	rightCols = 64
 	// minRightWidth is the floor below which a right-placed pane is
 	// unreadable (title row collides with the ID, topics render as a
@@ -247,6 +271,18 @@ func Decide(cols, rows int) Placement {
 		return Right
 	}
 	return Top
+}
+
+// initialLayout is a new panel's placement and size (rows for top,
+// columns for right) in a window of the given dims. The trailing bool
+// matches WindowDims; an unmeasured window spawns top at the default
+// height.
+func initialLayout(cols, rows int, _ bool) (Placement, int) {
+	p := Decide(cols, rows)
+	if p == Right {
+		return p, RightWidthFor(cols)
+	}
+	return p, topRows
 }
 
 // clampRatio keeps a split fraction strictly inside (0, 1) with room for

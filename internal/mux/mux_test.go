@@ -3,6 +3,7 @@ package mux
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -72,9 +73,10 @@ client-resized[1] run-shell "/other/bin reflow"
 window-resized[0] run-shell '/home/u/go/bin/stack tui reflow #{window_id}'
 window-resized[1] run-shell 'echo hi'
 window-resized[2] run-shell '/home/u/go/bin/stack tui reflow #{window_id}'
-pane-exited[0] run-shell '/home/u/go/bin/stack tui reflow'`
+pane-exited[0] run-shell '/home/u/go/bin/stack tui reflow'
+window-resized[3] run-shell '/old/path/stack tui reflow #{window_id}'`
 	got := legacyHooks(show, bin)
-	want := []string{"client-resized[0]", "window-resized[0]", "window-resized[2]"}
+	want := []string{"client-resized[0]", "window-resized[0]", "window-resized[2]", "window-resized[3]"}
 	if len(got) != len(want) {
 		t.Fatalf("legacyHooks = %v, want %v", got, want)
 	}
@@ -144,7 +146,7 @@ func TestRexViewWindows(t *testing.T) {
 		t.Fatalf("windows() = %+v", wins)
 	}
 	p, ok := wins[0].find("block:p")
-	if !ok || p.rect != [4]float64{0.75, 0, 0.25, 1} || !p.tiled || p.label != PanelLabel {
+	if !ok || p.rect != [4]float64{0.75, 0, 0.25, 1} || !p.tiled || p.label != panelLabel {
 		t.Errorf("panel block = %+v", p)
 	}
 	r := &rexBackend{block: "block:p"}
@@ -154,8 +156,8 @@ func TestRexViewWindows(t *testing.T) {
 }
 
 func TestPanelArgv(t *testing.T) {
-	got := PanelCommand("/bin/st ack", "abc", Right)
-	want := `'/bin/st ack' 'tui' '--panel' '--placement' 'right' '--session' 'abc'`
+	got := strings.Join(shellQuoteAll(PanelArgv("/bin/st ack", "abc", Right, true)), " ")
+	want := `'/bin/st ack' 'tui' '--placement' 'right' '--panel' '--session' 'abc'`
 	if got != want {
 		t.Errorf("PanelCommand = %s, want %s", got, want)
 	}

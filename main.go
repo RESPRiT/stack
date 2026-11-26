@@ -46,13 +46,13 @@ Usage:
                                            stack.json isn't what that op left (hand
                                            edit, unlogged write); --force restores
                                            anyway, discarding everything since
-  stack tui                live TUI view; inside a TUI panel runs the foreground process,
+  stack tui                live TUI view; inside a TUI pane runs the foreground process,
                            outside it auto-spawns one (= stack tui open). Works in
                            tmux and Rex.
-  stack tui open           spawn the TUI panel in this window (idempotent)
-  stack tui close          dismiss any open TUI panel(s) in this tmux/Rex session
-  stack tui reflow [--all] ask the panel to re-place/re-size itself for its window
-                           (default: this window's panel; --all: every panel)
+  stack tui open           spawn the TUI pane in this window (idempotent)
+  stack tui close          dismiss any open TUI pane(s) in this tmux/Rex session
+  stack tui reflow [--all] ask the pane to re-place/re-size itself for its window
+                           (default: this window's pane; --all: every pane)
   stack hmr [on|off|status]   toggle hot-reload of the TUI on .go changes (no arg = toggle)
   stack version            print the version
   stack help               show this help

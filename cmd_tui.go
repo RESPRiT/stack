@@ -90,51 +90,57 @@ func cmdTUI(args []string) error {
 		}
 	}
 	// No sub (or an unrecognized first arg that's actually a flag like
-	// `--session=foo`). Auto-detect whether to run the foreground TUI
-	// or spawn the pane.
-	if shouldRunForegroundTUI(args) {
-		return runForegroundTUI(args)
+	// `--session=foo`). Run the foreground TUI when spawned as a pane
+	// (--panel), outside any multiplexer, or in a pane the multiplexer
+	// marks as ours (tmux @stack-tui option / Rex stack-tui label — this
+	// covers panes older versions spawned without --panel). Otherwise
+	// spawn the pane.
+	b := mux.Current()
+	inPanel := b != nil && (hasPanelFlag(args) || b.IsPanel())
+	if inPanel {
+		return runForegroundTUI(args, b)
 	}
-	return cmdOpen(stripPanelFlags(args))
+	if b == nil {
+		return runForegroundTUI(args, nil)
+	}
+	return cmdOpen(args)
 }
 
-// shouldRunForegroundTUI is true when `stack tui` should take over the
-// current terminal with the Bubble Tea program rather than spawning a
-// panel: when spawned as a panel (--panel), outside any multiplexer, or
-// in a tmux pane marked @stack-tui by an older stack version.
-func shouldRunForegroundTUI(args []string) bool {
+func hasPanelFlag(args []string) bool {
 	for _, a := range args {
 		if a == "--panel" || a == "-panel" {
 			return true
 		}
 	}
-	b := mux.Current()
-	return b == nil || b.IsPanel()
+	return false
 }
 
-// stripPanelFlags drops the foreground-only --placement flag (and its
-// value) before handing args to `tui open`, whose flag set lacks it.
-func stripPanelFlags(args []string) []string {
-	var out []string
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--placement" || args[i] == "-placement":
-			i++
-		case strings.HasPrefix(args[i], "--placement=") || strings.HasPrefix(args[i], "-placement="):
-		default:
-			out = append(out, args[i])
-		}
-	}
-	return out
-}
-
-func runForegroundTUI(args []string) error {
+// runForegroundTUI runs the Bubble Tea program. backend is the
+// multiplexer the TUI's pane lives in when it runs as a pane, which it
+// uses to place and size itself; nil for a plain `stack tui` in a
+// terminal.
+func runForegroundTUI(args []string, backend mux.Backend) error {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
-	panel := fs.Bool("panel", false, "internal: run as a multiplexer panel that places and sizes itself")
-	placeFlag := fs.String("placement", "top", "internal: the panel's initial placement (top or right)")
+	_ = fs.Bool("panel", false, "internal: run as a multiplexer pane that places and sizes itself")
+	placeFlag := fs.String("placement", "top", "internal: the pane's initial placement (top or right)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	placement, ok := mux.ParsePlacement(*placeFlag)
+	if !ok {
+		return fmt.Errorf("--placement must be top or right (got %q)", *placeFlag)
+	}
+
+	// Listen before reading the session override: a retarget writes the
+	// override, then signals. Either this read sees the write, or the
+	// signal arrives after Notify and is queued for the program.
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, mux.SigReexec, mux.SigReflow, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+	pid := os.Getpid()
+	if pending := mux.PendingSession(pid); pending != "" {
+		*sess = pending
 	}
 
 	id, dir, err := session.Resolve(*sess)
@@ -161,27 +167,24 @@ func runForegroundTUI(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Panels reflow themselves now; drop the tmux hooks older versions
-	// installed to drive reflow from outside.
-	mux.RemoveLegacyResizeHooks(bin)
-
-	// A panel needs the backend to move and resize itself. Outside a
-	// panel (a plain `stack tui` in a terminal) there's nothing to place.
-	var backend mux.Backend
-	placement, _ := mux.ParsePlacement(*placeFlag)
-	if b := mux.Current(); b != nil && (*panel || b.IsPanel()) {
-		backend = b
+	if backend != nil && backend.Kind() == mux.Tmux {
+		// Panes reflow themselves now; drop the tmux hooks older
+		// versions installed to drive reflow from outside.
+		mux.RemoveLegacyResizeHooks(bin)
 	}
 
-	// Register so other processes can reach this TUI by signal: HMR and
-	// `r` re-exec it, resume-retarget swaps its session, `stack tui
-	// reflow` re-places it. A re-exec keeps the pid, so an existing
-	// entry is ours from before the exec: keep its HMR opt-in.
-	entry := mux.Entry{PID: os.Getpid(), Mux: mux.Detect().String(), Session: id, Placement: placement.String()}
+	// Register so other processes can reach this TUI by signal: HMR
+	// re-execs it, resume-retarget swaps its session, `stack tui reflow`
+	// re-places it. A re-exec keeps the pid and the process start time,
+	// so a matching entry is ours from before the exec: keep its HMR
+	// opt-in. (A stale entry from a dead process that had our pid won't
+	// match.)
+	entry := mux.NewEntry()
+	entry.Mux, entry.Session = mux.Detect().String(), id
 	if backend != nil {
 		entry.Pane = backend.Pane()
 	}
-	if prev, err := mux.LoadEntry(entry.PID); err == nil {
+	if prev, err := mux.LoadEntry(pid); err == nil && prev.Start == entry.Start {
 		entry.HMR = prev.HMR
 	}
 	_ = entry.Save()
@@ -193,16 +196,16 @@ func runForegroundTUI(args []string) error {
 		return err
 	}
 
-	m := model{sessionID: id, sessionDir: dir, events: events, backend: backend, placement: placement, hmrOn: entry.HMR}
+	m := model{sessionID: id, sessionDir: dir, events: events, backend: backend, placement: placement, entry: entry, hmrOn: entry.HMR}
 	m.reload()
 
 	p := tea.NewProgram(m, tea.WithAltScreen())
 
-	// SIGHUP/SIGTERM arrive when the multiplexer closes the panel
-	// (`stack tui close`, a hook, the user closing the pane); drop the
-	// registry entry on the way out rather than leaving it to be pruned.
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, mux.SigReexec, mux.SigReflow, syscall.SIGHUP, syscall.SIGTERM)
+	// SIGHUP arrives when the multiplexer closes the pane (`stack tui
+	// close`, a hook, the user closing it): drop the registry entry on
+	// the way out rather than leaving it to be pruned. SIGTERM is left
+	// to Bubble Tea, which quits cleanly on it (and the entry goes on
+	// the normal exit path below).
 	go func() {
 		for sig := range sigs {
 			switch sig {
@@ -218,14 +221,13 @@ func runForegroundTUI(args []string) error {
 	}()
 
 	final, err := p.Run()
-	signal.Stop(sigs)
 	watcher.Close()
 	fm, _ := final.(model)
 	if err != nil || !fm.reexec {
 		entry.Remove()
 		return err
 	}
-	return reexecTUI(bin, *panel, fm, entry.PID)
+	return reexecTUI(bin, fm, pid)
 }
 
 // waitingSession is the placeholder session id shown before any session
@@ -233,33 +235,24 @@ func runForegroundTUI(args []string) error {
 const waitingSession = "(waiting)"
 
 // reexecTUI replaces this process with a fresh `stack tui`: the binary
-// now on disk (HMR, `r`) and the session id now in the registry entry
-// (resume-retarget writes it there before signalling). Bubble Tea has
-// already restored the terminal by the time p.Run returns, and Go marks
-// its descriptors close-on-exec, so the new image starts clean in the
-// same pane with the same pid. If the exec fails the TUI just exits.
-func reexecTUI(bin string, panel bool, m model, pid int) error {
+// now on disk (HMR, `r`) and any session override a retarget left.
+// Bubble Tea has already restored the terminal by the time p.Run
+// returns, and Go marks its descriptors close-on-exec, so the new image
+// starts clean in the same pane with the same pid. If the exec fails
+// (say the binary is mid-reinstall), the TUI runs again in-process
+// rather than letting the pane die.
+func reexecTUI(bin string, m model, pid int) error {
 	sessionID := m.sessionID
-	if e, err := mux.LoadEntry(pid); err == nil && e.Session != "" {
-		sessionID = e.Session
+	if pending := mux.PendingSession(pid); pending != "" {
+		sessionID = pending
 	}
 	if sessionID == waitingSession {
 		sessionID = ""
 	}
-	argv := []string{bin, "tui", "--placement", m.placement.String()}
-	if panel {
-		argv = append(argv, "--panel")
-	}
-	if sessionID != "" {
-		argv = append(argv, "--session", sessionID)
-	}
-	if err := syscall.Exec(bin, argv, os.Environ()); err != nil {
-		if e, lerr := mux.LoadEntry(pid); lerr == nil {
-			e.Remove()
-		}
-		return fmt.Errorf("re-exec %s: %w", bin, err)
-	}
-	return nil
+	argv := mux.PanelArgv(bin, sessionID, m.placement, m.backend != nil)
+	err := syscall.Exec(bin, argv, os.Environ())
+	fmt.Fprintf(os.Stderr, "stack: re-exec %s failed (%v); restarting in-process\n", bin, err)
+	return runForegroundTUI(argv[2:], m.backend)
 }
 
 // startWatcher attaches an fsnotify watcher to dir and launches a single
@@ -309,10 +302,14 @@ type model struct {
 	events         chan tea.Msg
 	scrollAnchor   time.Time  // start of the current scroll cycle
 	lastScrollMode scrollMode // last observed mode; mode changes reset the anchor
-	hmrOn          bool       // this TUI's HMR opt-in (its registry entry's HMR flag)
+	hmrOn          bool       // this TUI's HMR opt-in (mirrors entry.HMR)
+	hmrBusy        bool       // an `h` toggle is still starting/stopping the daemon
 	refView        bool       // true while the `c` keybind is showing the top item's ref
 
-	// Panel self-placement. backend is nil outside a multiplexer panel.
+	// entry is this TUI's registry entry; the TUI is its only writer.
+	entry mux.Entry
+
+	// Pane self-placement. backend is nil outside a multiplexer pane.
 	backend   mux.Backend
 	placement mux.Placement
 	// winCols/winRows are the window dims the last reflow acted on. A
@@ -320,6 +317,7 @@ type model struct {
 	// border, or the panel resizing itself — is not a reason to reflow.
 	winCols, winRows int
 	reflowGen        int  // debounce generation; see reflowDebounce
+	measureGen       int  // generation of the newest window measurement in flight
 	reexec           bool // quit so runForegroundTUI can exec a fresh TUI
 }
 
@@ -332,15 +330,27 @@ type reexecMsg struct{}
 // unchanged.
 type forceReflowMsg struct{}
 
+// hmrDoneMsg reports a finished `h` toggle; reexec is set after opting
+// in, so the TUI moves onto the current binary.
+type hmrDoneMsg struct{ reexec bool }
+
 // reflowTickMsg fires reflowDebounce after a resize; stale generations
 // are dropped so a drag reflows once, after it settles.
 type reflowTickMsg struct{ gen int }
 
 // windowDimsMsg carries a window measurement back from a reflow probe.
+// Measurements can overlap (a forced one and a debounced one); only the
+// newest generation is acted on.
 type windowDimsMsg struct {
 	cols, rows int
 	ok, force  bool
+	gen        int
 }
+
+// placedMsg reports that the pane moved to placement; failedMoveMsg
+// that it couldn't, so the next window measurement retries.
+type placedMsg struct{ placement mux.Placement }
+type failedMoveMsg struct{}
 type watchErrMsg struct{ err error }
 type tickMsg time.Time
 
@@ -444,7 +454,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// lifecycle: starts it when this is the first opt-in
 			// (then re-execs onto the current binary), stops it when
 			// this was the last opt-out.
-			m.hmrOn = !m.hmrOn
+			if m.hmrBusy {
+				return m, nil
+			}
+			m.hmrOn, m.hmrBusy = !m.hmrOn, true
+			m.entry.HMR = m.hmrOn
+			_ = m.entry.Save()
 			return m, toggleHMR(m.hmrOn)
 		}
 	case tea.WindowSizeMsg:
@@ -459,14 +474,35 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.reflowGen {
 			return m, nil
 		}
-		return m, m.measureWindow(false)
+		// Evaluate first: the method mutates m, and Go leaves the order
+		// of a plain operand vs. a call in one return unspecified.
+		cmd := m.measureWindow(false)
+		return m, cmd
 	case forceReflowMsg:
-		return m, m.measureWindow(true)
+		cmd := m.measureWindow(true)
+		return m, cmd
 	case windowDimsMsg:
-		return m, m.reflow(msg)
+		if msg.gen != m.measureGen {
+			return m, nil
+		}
+		cmd := m.reflow(msg)
+		return m, cmd
+	case placedMsg:
+		m.placement = msg.placement
+		return m, nil
+	case failedMoveMsg:
+		m.winCols, m.winRows = 0, 0
+		return m, nil
 	case reexecMsg:
 		m.reexec = true
 		return m, tea.Quit
+	case hmrDoneMsg:
+		m.hmrBusy = false
+		if msg.reexec {
+			m.reexec = true
+			return m, tea.Quit
+		}
+		return m, nil
 	case reloadMsg:
 		m.reload()
 		return m, tea.Batch(waitForEvent(m.events), m.fitHeight())
@@ -480,8 +516,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// toggleHMR persists this TUI's HMR opt-in to its registry entry and
-// adjusts the daemon to match:
+// toggleHMR adjusts the daemon to match this TUI's HMR opt-in, which
+// the caller has already saved to its registry entry:
 //
 //   - opting in: start the daemon if not already running, then re-exec
 //     so this TUI picks up the current on-disk binary immediately
@@ -492,35 +528,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // user never has to think about the daemon separately.
 func toggleHMR(on bool) tea.Cmd {
 	return func() tea.Msg {
-		pid := os.Getpid()
-		e, err := mux.LoadEntry(pid)
-		if err != nil {
-			return nil
-		}
-		e.HMR = on
-		if e.Save() != nil {
-			return nil
-		}
 		bin, err := os.Executable()
 		if err != nil {
-			return nil
+			return hmrDoneMsg{}
 		}
 		if on {
 			if !hmrRunningSilent() {
 				_ = exec.Command(bin, "hmr", "on").Run()
 			}
-			return reexecMsg{}
+			return hmrDoneMsg{reexec: true}
 		}
 		entries, _ := mux.Entries()
 		for _, other := range entries {
 			if other.HMR {
-				return nil
+				return hmrDoneMsg{}
 			}
 		}
 		if hmrRunningSilent() {
 			_ = exec.Command(bin, "hmr", "off").Run()
 		}
-		return nil
+		return hmrDoneMsg{}
 	}
 }
 
@@ -761,21 +788,23 @@ func (m model) horizontalCycleEnd() time.Duration {
 // burst of resizes, and the panel reflows once when it settles.
 const reflowDebounce = 100 * time.Millisecond
 
-// windowDimsTolerance absorbs rounding: Rex window dims are inferred
-// from a pane's size and fractional rect, so they can wobble by a cell
-// while the window holds still.
-const windowDimsTolerance = 1
+// rexDimsTolerance absorbs rounding: Rex window dims are inferred from
+// pane sizes and fractional rects, so they can wobble by a cell while
+// the window holds still. tmux reports exact dims.
+const rexDimsTolerance = 1
 
 // measureWindow probes the window's dims off the Update loop and
 // reports them as a windowDimsMsg.
-func (m model) measureWindow(force bool) tea.Cmd {
+func (m *model) measureWindow(force bool) tea.Cmd {
 	b := m.backend
 	if b == nil {
 		return nil
 	}
+	m.measureGen++
+	gen := m.measureGen
 	return func() tea.Msg {
 		cols, rows, ok := b.WindowDims()
-		return windowDimsMsg{cols: cols, rows: rows, ok: ok, force: force}
+		return windowDimsMsg{cols: cols, rows: rows, ok: ok, force: force, gen: gen}
 	}
 }
 
@@ -794,7 +823,11 @@ func (m *model) reflow(msg windowDimsMsg) tea.Cmd {
 	if !msg.ok || m.backend == nil {
 		return nil
 	}
-	changed := abs(msg.cols-m.winCols) > windowDimsTolerance || abs(msg.rows-m.winRows) > windowDimsTolerance
+	tol := 0
+	if m.backend.Kind() == mux.Rex {
+		tol = rexDimsTolerance
+	}
+	changed := abs(msg.cols-m.winCols) > tol || abs(msg.rows-m.winRows) > tol
 	if !changed && !msg.force {
 		return nil
 	}
@@ -806,9 +839,12 @@ func (m *model) reflow(msg windowDimsMsg) tea.Cmd {
 	}
 	b := m.backend
 	if desired != m.placement {
-		m.placement = desired
-		savePlacement(desired)
-		return func() tea.Msg { _ = b.Move(desired, size); return nil }
+		return func() tea.Msg {
+			if err := b.Move(desired, size); err != nil {
+				return failedMoveMsg{}
+			}
+			return placedMsg{desired}
+		}
 	}
 	return func() tea.Msg { _ = b.Resize(desired, size); return nil }
 }
@@ -832,15 +868,6 @@ func (m model) fitHeight() tea.Cmd {
 	}
 	b := m.backend
 	return func() tea.Msg { _ = b.Resize(mux.Top, desired); return nil }
-}
-
-// savePlacement records a placement change in this TUI's registry entry
-// so a re-exec starts from where the panel actually is.
-func savePlacement(p mux.Placement) {
-	if e, err := mux.LoadEntry(os.Getpid()); err == nil {
-		e.Placement = p.String()
-		_ = e.Save()
-	}
 }
 
 func abs(n int) int {
