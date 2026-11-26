@@ -75,7 +75,13 @@ rest of stack one `Backend`. Things to know when touching the panel:
   always scoped to a window. Rex reports no window size in cells and sizes
   splits by ratio: window size is fitted from the panel's and main pane's
   cells and fractional rects, modelling the few cells each pane loses to
-  chrome (`solveAxis`). Cell sizes only update once a client renders the
+  chrome (`solveAxis`). The fitted chrome is cached per server in
+  `~/.stack/rex-chrome.json`, so a panel spawned beside a lone agent pane
+  (one pane, nothing to fit) still lands at its exact size, and reflow
+  skips the resize when the pane is already on target. Rex.app's
+  "Autobalance splits" setting rebalances new splits to 50/50 after the
+  fact (a known Rex bug), so the panel briefly shows at half width while
+  it's on. Cell sizes only update once a client renders the
   window, so a hidden window's panel waits for its next resize. Rex blocks
   don't inherit the spawner's environment — pass everything as flags.
 

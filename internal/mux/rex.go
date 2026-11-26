@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -264,25 +265,79 @@ type axis struct {
 const maxChrome = 8
 
 // solveAxis fits the axis model to two panes' (cells, fraction) pairs
-// along the same axis. When the fractions are too close to tell apart
-// (equal shares, or the same pane twice), or the fit is implausible, it
-// falls back to the larger pane alone with no chrome: a small
-// undercount.
-func solveAxis(c1 int, f1 float64, c2 int, f2 float64) axis {
+// along the same axis, reporting whether the two-point fit succeeded.
+// When the fractions are too close to tell apart (equal shares, or the
+// same pane twice — e.g. spawning from a lone agent pane), or the fit is
+// implausible, it falls back to the larger pane alone with knownChrome,
+// the per-pane chrome measured by an earlier fit (0 if none yet).
+func solveAxis(c1 int, f1 float64, c2 int, f2 float64, knownChrome float64) (axis, bool) {
 	if math.Abs(f1-f2) >= 0.1 {
 		cells := float64(c1-c2) / (f1 - f2)
 		chrome := f1*cells - float64(c1)
 		if cells > 0 && chrome >= 0 && chrome <= maxChrome {
-			return axis{cells, chrome}
+			return axis{cells, chrome}, true
 		}
 	}
 	if f2 > f1 {
 		c1, f1 = c2, f2
 	}
 	if f1 <= 0 {
-		return axis{}
+		return axis{}, false
 	}
-	return axis{float64(c1) / f1, 0}
+	return axis{(float64(c1) + knownChrome) / f1, knownChrome}, false
+}
+
+// chromeCachePath holds the last fitted per-pane chrome for each Rex
+// server, so a panel spawned beside a lone agent pane — where there's
+// only one pane to fit from — is placed at its exact size the first
+// time instead of landing a few cells short and snapping.
+func chromeCachePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".stack", "rex-chrome.json"), nil
+}
+
+type chromeCache map[string][2]float64 // server → {cols chrome, rows chrome}
+
+func loadChromeCache() chromeCache {
+	c := chromeCache{}
+	if path, err := chromeCachePath(); err == nil {
+		if data, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(data, &c)
+		}
+	}
+	return c
+}
+
+// rememberChrome stores freshly fitted chrome values for server; a value
+// that didn't come from a two-point fit keeps the cached one. Skips the
+// write when nothing moved by a meaningful amount.
+func rememberChrome(server string, cols, rows float64, colsFit, rowsFit bool) {
+	if server == "" || (!colsFit && !rowsFit) {
+		return
+	}
+	c := loadChromeCache()
+	old, had := c[server]
+	next := old
+	if colsFit {
+		next[0] = cols
+	}
+	if rowsFit {
+		next[1] = rows
+	}
+	if had && math.Abs(next[0]-old[0]) < 0.25 && math.Abs(next[1]-old[1]) < 0.25 {
+		return
+	}
+	c[server] = next
+	data, err := json.Marshal(c)
+	if err != nil {
+		return
+	}
+	if path, err := chromeCachePath(); err == nil {
+		_ = writeAtomic(path, data)
+	}
 }
 
 // fraction is the share of the window a pane needs to show n cells.
@@ -318,8 +373,15 @@ func (r *rexBackend) geometry() (rexGeometry, error) {
 			return g, err
 		}
 	}
-	g.cols = solveAxis(g.meSize.Columns, g.me.rect[2], g.mainSize.Columns, g.main.rect[2])
-	g.rows = solveAxis(g.meSize.Rows, g.me.rect[3], g.mainSize.Rows, g.main.rect[3])
+	server := os.Getenv("REX_SERVER")
+	known := loadChromeCache()[server]
+	var colsFit, rowsFit bool
+	g.cols, colsFit = solveAxis(g.meSize.Columns, g.me.rect[2], g.mainSize.Columns, g.main.rect[2], known[0])
+	g.rows, rowsFit = solveAxis(g.meSize.Rows, g.me.rect[3], g.mainSize.Rows, g.main.rect[3], known[1])
+	// Only sizes a client has actually rendered say anything about chrome.
+	if g.meSize.trusted() && g.mainSize.trusted() {
+		rememberChrome(server, g.cols.chrome, g.rows.chrome, colsFit, rowsFit)
+	}
 	return g, nil
 }
 

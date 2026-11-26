@@ -91,7 +91,10 @@ func TestSolveAxis(t *testing.T) {
 	// Measured in Rex: a 103-column main pane at 0.7612 of the window
 	// beside a 30-column panel at 0.2388 → ~140 columns, ~3.4 per pane
 	// lost to chrome.
-	a := solveAxis(30, 0.2388, 103, 0.7612)
+	a, fit := solveAxis(30, 0.2388, 103, 0.7612, 0)
+	if !fit {
+		t.Errorf("solveAxis: two-point fit not reported")
+	}
 	if math.Abs(a.cells-139.7) > 0.5 || math.Abs(a.chrome-3.35) > 0.2 {
 		t.Errorf("solveAxis = %+v, want ~{139.7 3.35}", a)
 	}
@@ -101,14 +104,20 @@ func TestSolveAxis(t *testing.T) {
 	}
 	// Stale sizes (layout moved, cells not yet re-reported) fit an
 	// implausible chrome; fall back to the larger pane alone.
-	if a := solveAxis(30, 0.2746, 103, 0.7254); math.Abs(a.cells-142) > 0.5 || a.chrome != 0 {
+	if a, _ := solveAxis(30, 0.2746, 103, 0.7254, 0); math.Abs(a.cells-142) > 0.5 || a.chrome != 0 {
 		t.Errorf("solveAxis(stale) = %+v, want ~{142 0}", a)
 	}
 	// Equal shares can't separate chrome: fall back to cells/fraction.
-	if a := solveAxis(45, 1, 45, 1); a.cells != 45 || a.chrome != 0 {
-		t.Errorf("solveAxis(equal) = %+v, want {45 0}", a)
+	if a, fit := solveAxis(45, 1, 45, 1, 0); a.cells != 45 || a.chrome != 0 || fit {
+		t.Errorf("solveAxis(equal) = %+v fit=%v, want {45 0} false", a, fit)
 	}
-	if a := solveAxis(0, 0, 0, 0); a.cells != 0 || a.fraction(10) != 0 {
+	// A lone 137-column agent pane with 3.4 cells of known chrome: the
+	// window is 140.4 cells, and a 35-column panel needs (35+3.4)/140.4.
+	lone, _ := solveAxis(137, 1, 137, 1, 3.4)
+	if math.Abs(lone.cells-140.4) > 0.01 || math.Abs(lone.fraction(35)-38.4/140.4) > 1e-9 {
+		t.Errorf("solveAxis(lone, known chrome) = %+v", lone)
+	}
+	if a, _ := solveAxis(0, 0, 0, 0, 0); a.cells != 0 || a.fraction(10) != 0 {
 		t.Errorf("solveAxis(empty) = %+v", a)
 	}
 }

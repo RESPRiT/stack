@@ -846,6 +846,15 @@ func (m *model) reflow(msg windowDimsMsg) tea.Cmd {
 			return placedMsg{desired}
 		}
 	}
+	// Already at the target size (a spawn that landed exactly, or a
+	// window change that doesn't move the target): leave the pane alone.
+	current := m.width
+	if desired == mux.Top {
+		current = m.height
+	}
+	if abs(current-size) <= tol {
+		return nil
+	}
 	return func() tea.Msg { _ = b.Resize(desired, size); return nil }
 }
 
