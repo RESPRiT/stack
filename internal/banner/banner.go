@@ -17,16 +17,15 @@ package banner
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
-	"strconv"
 	"strings"
+
+	"stack/internal/mux"
 )
 
 const barChar = "━"
 
 // defaultWidth is the rule width used when the pane can't be measured —
-// outside tmux, or when tmux declines to answer.
+// outside a multiplexer, or when it declines to answer.
 const defaultWidth = 60
 
 // minWidth keeps a narrow pane from collapsing the rule into a stub
@@ -54,7 +53,7 @@ type Focus struct {
 }
 
 // Render returns the markdown header for f. A width of 0 measures the
-// caller's tmux pane; a positive width overrides the measurement.
+// caller's pane; a positive width overrides the measurement.
 func Render(f Focus, width int) string {
 	w := resolveWidth(width)
 	var b strings.Builder
@@ -134,36 +133,15 @@ func resolveWidth(override int) int {
 	return w
 }
 
-// paneWidth reports the width, in columns, of the tmux pane this process
-// was launched from.
+// paneWidth reports the width, in columns, of the multiplexer pane
+// (tmux or Rex) this process was launched from.
 //
 // stack runs as a child of the agent, whose stdout is a pipe rather than
 // a terminal, so there is no window size to read off the file descriptor
-// and $COLUMNS arrives empty. tmux is the only source that knows the real
-// size. $TMUX_PANE names the pane the caller occupies; without it tmux
-// answers for the session's active pane, which is the same pane in the
-// common case.
+// and $COLUMNS arrives empty. The multiplexer is the only source that
+// knows the real size.
 //
 // The second return is false whenever the measurement isn't trustworthy —
-// outside tmux, tmux missing, or an unparseable reply — leaving the
-// caller to fall back rather than act on a guess.
-func paneWidth() (int, bool) {
-	if os.Getenv("TMUX") == "" {
-		return 0, false
-	}
-	args := []string{"display-message", "-p"}
-	if pane := os.Getenv("TMUX_PANE"); pane != "" {
-		args = append(args, "-t", pane)
-	}
-	args = append(args, "#{pane_width}")
-
-	out, err := exec.Command("tmux", args...).Output()
-	if err != nil {
-		return 0, false
-	}
-	w, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil || w <= 0 {
-		return 0, false
-	}
-	return w, true
-}
+// no multiplexer, or a failed query — leaving the caller to fall back
+// rather than act on a guess.
+func paneWidth() (int, bool) { return mux.PaneWidth() }

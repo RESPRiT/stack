@@ -15,12 +15,12 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"stack/internal/tmuxpane"
+	"stack/internal/mux"
 )
 
 // HMR (hot module reload) watches the repo's .go sources and, on every
-// debounced change, rebuilds the `stack` binary and respawns the live
-// TUI pane in tmux. The serving process runs in the background; the
+// debounced change, rebuilds the `stack` binary and reloads the live
+// TUI panels that opted in. The serving process runs in the background; the
 // foreground `stack hmr` invocation only handles lifecycle.
 
 const hmrDebounce = 250 * time.Millisecond
@@ -232,7 +232,7 @@ func hmrServe() error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 
-	fmt.Printf("[hmr] watching %s, respawning panes with @stack-hmr=1\n", repo)
+	fmt.Printf("[hmr] watching %s, reloading panels opted into HMR\n", repo)
 
 	var (
 		debounceTimer  *time.Timer
@@ -291,7 +291,7 @@ func addRepoDirs(w *fsnotify.Watcher, repo string) error {
 // go.sum. Excludes editor swap files, anything under bin/ or .git/,
 // *_test.go (tests aren't compiled into the binary by `go install .`),
 // and SKILL.md (read by Claude Code at invocation time, not embedded
-// in the binary — a rebuild does nothing useful and the respawn
+// in the binary — a rebuild does nothing useful and the reload
 // flickers the panel for no gain).
 func hmrInterestingEvent(ev fsnotify.Event) bool {
 	if ev.Op&(fsnotify.Create|fsnotify.Write|fsnotify.Rename) == 0 {
@@ -312,12 +312,13 @@ func hmrInterestingEvent(ev fsnotify.Event) bool {
 	return strings.HasSuffix(base, ".go") && !strings.HasSuffix(base, "_test.go")
 }
 
-// doRebuild runs `go install .` in the repo and, on success, respawns
-// each @stack-tui pane with @stack-hmr=1 so they pick up the new
-// binary. Panes are re-queried each rebuild so new opt-ins
-// (toggled mid-session via the TUI's `h` keybind) are picked up
-// automatically. Panes without @stack-hmr=1 are left alone — that's
-// the per-pane opt-in contract.
+// doRebuild runs `go install .` in the repo and, on success, signals
+// each registered TUI that opted into HMR (the TUI's `h` toggle) to
+// re-exec itself onto the new binary (mux.SigReexec). The registry is
+// re-read each rebuild so mid-session opt-ins are picked up. TUIs
+// without the opt-in are left alone — that's the per-panel contract.
+// Signalling only after the install succeeds means a TUI never execs a
+// half-written binary.
 func doRebuild(repo string) {
 	t0 := time.Now()
 	build := exec.Command("go", "install", ".")
@@ -327,24 +328,21 @@ func doRebuild(repo string) {
 		fmt.Printf("[hmr] build failed (%s):\n%s\n", time.Since(t0).Round(time.Millisecond), out)
 		return
 	}
-	panes, err := tmuxpane.AllHMROptedInPanes()
+	entries, err := mux.Entries()
 	if err != nil {
-		fmt.Printf("[hmr] list panes failed: %v\n", err)
+		fmt.Printf("[hmr] list panels failed: %v\n", err)
 		return
 	}
-	if len(panes) == 0 {
-		fmt.Printf("[hmr] rebuilt; no opted-in panes (%s)\n", time.Since(t0).Round(time.Millisecond))
-		return
-	}
-	bin, _ := os.Executable()
-	respawned := 0
-	for _, p := range panes {
-		cmdLine := fmt.Sprintf("CLAUDE_CODE_SESSION_ID=%s exec %q tui", p.SessionID, bin)
-		if err := exec.Command("tmux", "respawn-pane", "-k", "-t", p.ID, cmdLine).Run(); err != nil {
-			fmt.Printf("[hmr] respawn %s failed: %v\n", p.ID, err)
+	reloaded := 0
+	for _, e := range entries {
+		if !e.HMR {
 			continue
 		}
-		respawned++
+		if err := e.Signal(mux.SigReexec); err != nil {
+			fmt.Printf("[hmr] signal pid %d failed: %v\n", e.PID, err)
+			continue
+		}
+		reloaded++
 	}
-	fmt.Printf("[hmr] rebuilt + respawned %d pane(s) (%s)\n", respawned, time.Since(t0).Round(time.Millisecond))
+	fmt.Printf("[hmr] rebuilt + reloaded %d panel(s) (%s)\n", reloaded, time.Since(t0).Round(time.Millisecond))
 }

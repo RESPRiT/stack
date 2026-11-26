@@ -3,10 +3,9 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
 
+	"stack/internal/mux"
 	"stack/internal/session"
-	"stack/internal/tmuxpane"
 )
 
 // cmdOpen implements `stack tui open [--session <id>]`: spawn the
@@ -23,8 +22,9 @@ func cmdOpen(args []string) error {
 		return fmt.Errorf("open takes no positional args (got %q)", fs.Arg(0))
 	}
 
-	if os.Getenv("TMUX") == "" {
-		fmt.Println("(not inside tmux; nothing to open — run `stack tui` in a terminal instead)")
+	b := mux.Current()
+	if b == nil {
+		fmt.Println("(not inside tmux or Rex; nothing to open — run `stack tui` in a terminal instead)")
 		return nil
 	}
 
@@ -33,15 +33,15 @@ func cmdOpen(args []string) error {
 		return err
 	}
 
-	existed, err := tmuxpane.TUIPaneExists()
+	panels, err := b.Panels(mux.ScopeWindow)
 	if err != nil {
 		return err
 	}
-	if existed {
+	if len(panels) > 0 {
 		fmt.Println("TUI pane already open")
 		return nil
 	}
-	if err := tmuxpane.EnsureRunning(id); err != nil {
+	if err := mux.EnsureRunning(id); err != nil {
 		return err
 	}
 	fmt.Printf("opened TUI pane for %s\n", id)

@@ -52,7 +52,7 @@ than once in a turn (two promotes, a pop then a push), echo only the last
 header. Leave the `↑` reminder line out; it is for you.
 
 Echo it verbatim. **Never draw the rule yourself.** Its width is measured
-from the live tmux pane, and a hand-built one comes out the wrong length often
+from the live pane, and a hand-built one comes out the wrong length often
 enough that the header stops reading as a landmark — which is the only thing it
 is for.
 

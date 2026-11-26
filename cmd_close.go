@@ -4,7 +4,7 @@ import (
 	"flag"
 	"fmt"
 
-	"stack/internal/tmuxpane"
+	"stack/internal/mux"
 )
 
 func cmdClose(args []string) error {
@@ -16,7 +16,7 @@ func cmdClose(args []string) error {
 		return fmt.Errorf("close takes no positional args (got %q)", fs.Arg(0))
 	}
 
-	n, err := tmuxpane.CloseAll()
+	n, err := closePanels(mux.ScopeSession)
 	if err != nil {
 		return err
 	}
@@ -29,4 +29,25 @@ func cmdClose(args []string) error {
 		fmt.Printf("closed %d TUI panes\n", n)
 	}
 	return nil
+}
+
+// closePanels closes every stack panel in scope (the caller's window or
+// multiplexer session) and returns how many it closed. No-op outside a
+// multiplexer.
+func closePanels(scope mux.Scope) (int, error) {
+	b := mux.Current()
+	if b == nil {
+		return 0, nil
+	}
+	panels, err := b.Panels(scope)
+	if err != nil {
+		return 0, err
+	}
+	closed := 0
+	for _, p := range panels {
+		if b.Close(p) == nil {
+			closed++
+		}
+	}
+	return closed, nil
 }

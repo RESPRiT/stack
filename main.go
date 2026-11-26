@@ -8,7 +8,7 @@ import (
 // Version is the user-visible release marker. Shown in the TUI header
 // and by `stack --version`. Bumped manually per release; pre-1.0 while
 // the surface is still iterating.
-const Version = "0.2.9"
+const Version = "0.2.10"
 
 const usage = `stack — topic stacks for coding-agent sessions.
 
@@ -46,12 +46,13 @@ Usage:
                                            stack.json isn't what that op left (hand
                                            edit, unlogged write); --force restores
                                            anyway, discarding everything since
-  stack tui                live TUI view; inside an @stack-tui pane runs the foreground
-                           process, outside it auto-spawns one (= stack tui open)
-  stack tui open           spawn the @stack-tui pane (idempotent — no-op if one exists)
-  stack tui close          dismiss any open TUI pane(s) for this session
-  stack tui reflow [<window>] [--all]   reflow the TUI pane for its window's dims
-                           (default: this window; --all: every window with a pane)
+  stack tui                live TUI view; inside a TUI panel runs the foreground process,
+                           outside it auto-spawns one (= stack tui open). Works in
+                           tmux and Rex.
+  stack tui open           spawn the TUI panel in this window (idempotent)
+  stack tui close          dismiss any open TUI panel(s) in this tmux/Rex session
+  stack tui reflow [--all] ask the panel to re-place/re-size itself for its window
+                           (default: this window's panel; --all: every panel)
   stack hmr [on|off|status]   toggle hot-reload of the TUI on .go changes (no arg = toggle)
   stack version            print the version
   stack help               show this help

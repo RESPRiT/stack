@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"stack/internal/tmuxpane"
+	"stack/internal/mux"
 )
 
 // hookInput is the SessionStart/SessionEnd payload Claude Code writes
@@ -40,9 +40,9 @@ func cmdHook(args []string) error {
 // stack panel stays consistent with the user's session state:
 //
 //   - source=clear  → dismiss the panel in the firing Claude Code's
-//     tmux window. /clear rolls a NEW session_id on each fire (the
+//     window. /clear rolls a NEW session_id on each fire (the
 //     docs are silent on this; verified empirically as of mid-2026), so
-//     matching on session_id against the pane's @stack-session breaks.
+//     matching on session_id against the panel's session breaks.
 //     Scoping by window proximity to the firing Claude Code pane gives
 //     the right result without disturbing instances in adjacent
 //     windows.
@@ -78,15 +78,13 @@ func cmdHookSessionStart(args []string) error {
 	var actErr error
 	switch input.Source {
 	case "clear":
-		if os.Getenv("TMUX") != "" {
-			n, actErr = tmuxpane.CloseInCurrentWindow()
-		}
+		n, actErr = closePanels(mux.ScopeWindow)
 	case "resume":
-		if input.SessionID != "" && os.Getenv("TMUX") != "" {
-			n, actErr = tmuxpane.RetargetForSession(input.SessionID)
+		if input.SessionID != "" {
+			n, actErr = retargetPanels(input.SessionID)
 		}
 	}
-	logHookFire(input.Source, input.SessionID, fmt.Sprintf("n=%d err=%v tmux_pane=%q", n, actErr, os.Getenv("TMUX_PANE")), raw)
+	logHookFire(input.Source, input.SessionID, fmt.Sprintf("n=%d err=%v mux=%s pane=%q", n, actErr, mux.Detect(), callerPane()), raw)
 	return nil
 }
 
@@ -97,7 +95,7 @@ func cmdHookSessionStart(args []string) error {
 //     be resumed in its place; the SessionStart resume branch retargets
 //     the panel, and closing here would race it and lose the pane.
 //   - any other reason (clear, logout, prompt_input_exit, other, …) →
-//     dismiss the panel in the firing Claude Code's tmux window. The
+//     dismiss the panel in the firing Claude Code's window. The
 //     clear case is redundant with the SessionStart clear branch but
 //     idempotent; defaulting unknown reasons to close keeps the
 //     invariant simple: the pane never outlives the session.
@@ -123,10 +121,10 @@ func cmdHookSessionEnd(args []string) error {
 
 	var n int
 	var actErr error
-	if input.Reason != "resume" && os.Getenv("TMUX") != "" {
-		n, actErr = tmuxpane.CloseInCurrentWindow()
+	if input.Reason != "resume" {
+		n, actErr = closePanels(mux.ScopeWindow)
 	}
-	logHookFire("end/"+input.Reason, input.SessionID, fmt.Sprintf("n=%d err=%v tmux_pane=%q", n, actErr, os.Getenv("TMUX_PANE")), raw)
+	logHookFire("end/"+input.Reason, input.SessionID, fmt.Sprintf("n=%d err=%v mux=%s pane=%q", n, actErr, mux.Detect(), callerPane()), raw)
 	return nil
 }
 
@@ -146,4 +144,54 @@ func logHookFire(source, sessionID, extra string, raw []byte) {
 	defer f.Close()
 	fmt.Fprintf(f, "%s source=%q session_id=%q %s raw=%s\n",
 		time.Now().Format(time.RFC3339), source, sessionID, extra, string(raw))
+}
+
+// callerPane is the firing pane's id in whichever multiplexer it runs.
+func callerPane() string {
+	if b := mux.Current(); b != nil {
+		return b.Pane()
+	}
+	return ""
+}
+
+// retargetPanels points the panel in the caller's window at
+// newSessionID, so the panel follows a /resume into a different Claude
+// Code session. A registered panel is retargeted in place: its registry
+// entry gets the new session id and the TUI re-execs to pick it up
+// (mux.SigReexec), keeping its pane. A panel with no registry entry
+// (spawned by an older stack) is closed and respawned. Panels already
+// on newSessionID are left alone; with no panel this is a no-op — we
+// don't spawn a panel the user didn't already have open.
+func retargetPanels(newSessionID string) (int, error) {
+	b := mux.Current()
+	if b == nil {
+		return 0, nil
+	}
+	panels, err := b.Panels(mux.ScopeWindow)
+	if err != nil {
+		return 0, err
+	}
+	entries := mux.EntriesFor(b.Kind(), panels)
+	bin, err := os.Executable()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, p := range panels {
+		e, ok := entries[p.ID]
+		if !ok {
+			if b.Close(p) == nil && b.Spawn(bin, newSessionID) == nil {
+				n++
+			}
+			continue
+		}
+		if e.Session == newSessionID {
+			continue
+		}
+		e.Session = newSessionID
+		if e.Save() == nil && e.Signal(mux.SigReexec) == nil {
+			n++
+		}
+	}
+	return n, nil
 }

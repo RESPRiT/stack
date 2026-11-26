@@ -3,8 +3,8 @@
 # resume/clear/compact, before the user submits any prompt.
 #
 # The Go binary inspects the JSON payload (`source` field) and:
-#   - closes the @stack-tui pane on /clear
-#   - retargets the @stack-tui pane to the new session on /resume
+#   - closes the TUI panel (tmux or Rex) on /clear
+#   - retargets the TUI panel to the new session on /resume
 #   - no-ops on startup/compact
 #
 # Install: register in ~/.claude/settings.json under

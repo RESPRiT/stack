@@ -4,38 +4,55 @@ import (
 	"flag"
 	"fmt"
 
-	"stack/internal/tmuxpane"
+	"stack/internal/mux"
 )
 
-// cmdReflow is `stack tui reflow [<window>] [--all]`. With no argument
-// it reflows the caller's own tmux window; with a window target (an
-// "@N" id, index, or session:window spec) it reflows that window; with
-// --all it reflows every window on the server that holds a TUI pane.
-// The window-resized hook installed by the TUI invokes the one-window
-// form with the window that just changed size.
+// cmdReflow is `stack tui reflow [--all]`, the manual fallback for the
+// TUI's own reflow: it signals each panel (mux.SigReflow) to re-place
+// and re-size itself for its window's current dims. With no flag it
+// targets the panel in the caller's window; with --all, every running
+// panel.
+//
+// A positional argument is accepted and ignored: tmux window-resized
+// hooks installed by older versions run `stack tui reflow <window>`,
+// and they should stay silent until the next TUI start removes them.
 func cmdReflow(args []string) error {
 	fs := flag.NewFlagSet("reflow", flag.ContinueOnError)
-	all := fs.Bool("all", false, "reflow every window on the tmux server that has a TUI pane")
+	all := fs.Bool("all", false, "reflow every running TUI panel")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() > 1 {
-		return fmt.Errorf("reflow takes at most one window target (got %q)", fs.Args())
+	if fs.NArg() > 0 {
+		return nil // legacy hook invocation
 	}
+
+	var targets []mux.Entry
 	if *all {
-		if fs.NArg() > 0 {
-			return fmt.Errorf("reflow --all takes no window target (got %q)", fs.Arg(0))
-		}
-		n, err := tmuxpane.ReflowAll()
+		entries, err := mux.Entries()
 		if err != nil {
 			return err
 		}
-		fmt.Printf("reflowed %d window(s)\n", n)
-		return nil
+		targets = entries
+	} else {
+		b := mux.Current()
+		if b == nil {
+			fmt.Println("(not inside tmux or Rex; use --all to reflow every panel)")
+			return nil
+		}
+		panels, err := b.Panels(mux.ScopeWindow)
+		if err != nil {
+			return err
+		}
+		for _, e := range mux.EntriesFor(b.Kind(), panels) {
+			targets = append(targets, e)
+		}
 	}
-	windowID, err := tmuxpane.ResolveWindowID(fs.Arg(0))
-	if err != nil {
-		return err
+	n := 0
+	for _, e := range targets {
+		if e.Signal(mux.SigReflow) == nil {
+			n++
+		}
 	}
-	return tmuxpane.Reflow(windowID)
+	fmt.Printf("reflowed %d panel(s)\n", n)
+	return nil
 }

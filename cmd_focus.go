@@ -22,7 +22,7 @@ func cmdFocus(args []string) error {
 	fs := flag.NewFlagSet("focus", flag.ContinueOnError)
 	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
 	name := fs.String("stack", store.Main, "stack whose top to announce")
-	width := fs.Int("width", 0, "rule width in columns (default: measure the tmux pane)")
+	width := fs.Int("width", 0, "rule width in columns (default: measure the multiplexer pane)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
