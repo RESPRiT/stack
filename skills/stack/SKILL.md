@@ -1,6 +1,6 @@
 ---
 name: stack
-description: Open or close the live tmux TUI pane for the current Claude Code session's stack. `/stack` (or `/stack open`) spawns the pane (idempotent — does nothing if one already exists); `/stack close` dismisses it. Use when you want the stack visible without pushing anything, or when you want the pane out of the way.
+description: Open or close the live TUI pane (tmux or Rex) for the current Claude Code session's stack. `/stack` (or `/stack open`) spawns the pane (idempotent — does nothing if one already exists); `/stack close` dismisses it. Use when you want the stack visible without pushing anything, or when you want the pane out of the way.
 argument-hint: "[open|close]"
 ---
 
@@ -58,7 +58,7 @@ topic in bold, and its ref when it has one:
 The user does not see Bash output, so echo it verbatim in the turn's
 final reply, at the point where the new topic begins: wrap up the previous
 topic above it, and put only the new focus beneath it. **Never draw the rule yourself** — its width is measured
-from the live tmux pane, and a hand-built one comes out the wrong length
+from the live pane, and a hand-built one comes out the wrong length
 often enough that the header stops reading as a landmark, which is the
 only thing it is for. Write the orientation prose underneath it; the
 binary owns the scaffold, you own the words.
@@ -71,17 +71,17 @@ it instead of guessing from conversation history.
 Each Claude Code session gets its own stacks, resolved from
 `$CLAUDE_CODE_SESSION_ID` and stored at
 `~/.stack/sessions/<id>/stack.json`. The TUI pane this skill manages is a
-live tmux view: the `main` section first (top-first, `▶` marks the top),
+live view: the `main` section first (top-first, `▶` marks the top),
 then one titled section per named stack; it renders state but never
 mutates it. The first `push` of a session auto-spawns the pane, and the
 `/push` and `/pop` skills wrap the corresponding commands.
 
 ## CLI behavior
 
-- `stack tui open` — if no TUI pane exists for this tmux session, spawn one (split direction is decided automatically from the window's aspect ratio). If one already exists, prints `TUI pane already open` and exits 0.
-- `stack tui close` — kills every `@stack-tui` pane in the current tmux session.
+- `stack tui open` — if no TUI pane exists in this window, spawn one (split direction is decided automatically from the window's aspect ratio). If one already exists, prints `TUI pane already open` and exits 0.
+- `stack tui close` — closes every TUI pane in the current tmux or Rex session.
 - `stack undo [--force]` — restore the state before the last logged op. If `stack.json` isn't what that op left (a hand edit, or a write that failed to log), it refuses and exits 1; `--force` restores anyway, discarding everything since that op. When the undo changes `main`'s top it prints the context-switch header like `pop` does. Undo is for correcting a wrong push/pop/mv the user points out, not for routine navigation — finishing a task is still `pop`.
 - `stack history [-v] [--all] [-n N]` — popped topics newest first (default 20); `--all` adds every op, `-v` prints refs. Read-only; the log is `~/.stack/sessions/<id>/history.jsonl` — the last 100 ops stay undoable, and older pops are kept (up to 500) for this listing only. Undoing a pop removes it from the list.
 - `stack focus [--stack <name>]` — print the context-switch header for that stack's top (default `main`); read-only. `--width <cols>` overrides the pane measurement.
 
-Outside tmux, `stack tui open` prints a hint that you need a tmux session and exits 0. The stack itself is unaffected by either subcommand — they only manage the visual pane.
+Outside tmux and Rex, `stack tui open` prints a hint and exits 0. The stack itself is unaffected by either subcommand — they only manage the visual pane.

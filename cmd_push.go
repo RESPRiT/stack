@@ -8,9 +8,9 @@ import (
 	"os"
 	"strings"
 
+	"stack/internal/mux"
 	"stack/internal/session"
 	"stack/internal/store"
-	"stack/internal/tmuxpane"
 )
 
 func cmdPush(args []string) error {
@@ -51,7 +51,7 @@ func cmdPush(args []string) error {
 		return err
 	}
 	fmt.Printf("pushed onto %s (depth %d): %s\n", targetLabel(id, *name), s.Depth(*name), topic)
-	if err := tmuxpane.EnsureRunning(id); err != nil {
+	if _, err := mux.EnsureRunning(id); err != nil {
 		fmt.Fprintf(os.Stderr, "stack: tui auto-spawn failed: %v\n", err)
 	}
 	if *name == store.Main && !*quiet {
