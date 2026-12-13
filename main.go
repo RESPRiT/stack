@@ -3,12 +3,14 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"stack/internal/mux"
 )
 
 // Version is the user-visible release marker. Shown in the TUI header
 // and by `stack --version`. Bumped manually per release; pre-1.0 while
 // the surface is still iterating.
-const Version = "0.2.12"
+const Version = "0.2.13"
 
 const usage = `stack — topic stacks for coding-agent sessions.
 
@@ -67,6 +69,13 @@ session under ~/.stack/sessions/. If both agent IDs differ, pass --session.
 `
 
 func main() {
+	// Lifecycle hooks can run outside a tool shell without a thread env var.
+	codexHook := len(os.Args) > 2 && os.Args[1] == "hook" &&
+		(os.Args[2] == "codex-start" || os.Args[2] == "codex-end")
+	if codexHook || os.Getenv("CODEX_THREAD_ID") != "" {
+		mux.GuardCodexRex()
+	}
+
 	// Bare `stack` aliases to `stack ls` — the most common interactive
 	// thing to do is glance at the current stack; making that the
 	// default beats printing usage.

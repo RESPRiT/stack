@@ -34,3 +34,15 @@ panels in the current multiplexer session.
 Keep `stack hook session-start` and `stack hook session-end` for Claude Code.
 They have different lifecycle semantics and can retarget or close other
 panels in the same window.
+
+## Rex and the Codex daemon
+
+A shared Codex background server can retain the Rex block of a different
+client. Stack 0.2.13 checks the nearest Codex ancestor before using that
+block. A managed daemon or an unreadable process tree disables Rex panel
+actions for that command. Topic data stays available by thread ID. This
+check uses `/bin/ps` and does not record command lines.
+
+For automatic panel placement, launch `codex --no-daemon` in the intended
+Rex pane. From an ordinary shell in that window, you can also run
+`stack tui open --session <thread-id>` or `stack tui close --session <thread-id>`.
