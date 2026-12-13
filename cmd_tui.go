@@ -70,7 +70,7 @@ const (
 // panel lifecycle in whichever multiplexer (tmux or Rex) is running:
 //
 //   - `stack tui open`    spawn the panel (no-op if one already exists).
-//   - `stack tui close`   dismiss any panel in the current mux session.
+//   - `stack tui close`   close the Codex thread's panel or all panels (see cmdClose).
 //   - `stack tui reflow`  ask the panel to re-place/re-size itself.
 //
 // `stack tui` (no sub) auto-detects: inside a panel (or outside any
@@ -121,7 +121,7 @@ func hasPanelFlag(args []string) bool {
 // terminal.
 func runForegroundTUI(args []string, backend mux.Backend) error {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	_ = fs.Bool("panel", false, "internal: run as a multiplexer pane that places and sizes itself")
 	placeFlag := fs.String("placement", "top", "internal: the pane's initial placement (top or right)")
 	if err := fs.Parse(args); err != nil {

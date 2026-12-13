@@ -1,9 +1,11 @@
 ---
 name: pop
-description: Pop the top topic from the current Claude Code session's stack. Invoke when finishing the sub-task currently on top — the next-down topic (or empty) becomes the new focus.
+description: Pop the top topic from the current coding session's stack. Invoke when finishing the sub-task currently on top — the next-down topic (or empty) becomes the new focus.
 ---
 
-Run the following command via the Bash tool.
+In Codex, use the text after the skill name for `$ARGUMENTS`. Check that `CODEX_THREAD_ID` is set before running Stack. When both agent IDs are set or Stack predates 0.2.12, pass `--session "$CODEX_THREAD_ID"` after the subcommand to select this thread.
+
+Run the following command in the shell.
 
 ```
 stack pop

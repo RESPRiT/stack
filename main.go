@@ -8,7 +8,7 @@ import (
 // Version is the user-visible release marker. Shown in the TUI header
 // and by `stack --version`. Bumped manually per release; pre-1.0 while
 // the surface is still iterating.
-const Version = "0.2.11"
+const Version = "0.2.12"
 
 const usage = `stack — topic stacks for coding-agent sessions.
 
@@ -50,15 +50,20 @@ Usage:
                            outside it auto-spawns one (= stack tui open). Works in
                            tmux and Rex.
   stack tui open           spawn the TUI pane in this window (idempotent)
-  stack tui close          dismiss any open TUI pane(s) in this tmux/Rex session
+  stack tui close [--session <id>]  close a session's panel in this window. Defaults to
+                           the Codex thread in Codex; elsewhere no flag closes every
+                           panel in the current tmux/Rex session.
   stack tui reflow [--all] ask the pane to re-place/re-size itself for its window
                            (default: this window's pane; --all: every pane)
+  stack hook codex-start   reopen a nonempty stack from Codex SessionStart JSON on stdin
+  stack hook codex-end     close this thread's panel in this window from SessionEnd JSON
   stack hmr [on|off|status]   toggle hot-reload of the TUI on .go changes (no arg = toggle)
   stack version            print the version
   stack help               show this help
 
-Session resolution: --session flag, then $CLAUDE_CODE_SESSION_ID, then the
-most-recently-modified session under ~/.stack/sessions/.
+Session resolution: --session flag, then $CLAUDE_CODE_SESSION_ID or
+$CODEX_THREAD_ID, then $TEST_SESSION_ID, then the most-recently-modified
+session under ~/.stack/sessions/. If both agent IDs differ, pass --session.
 `
 
 func main() {

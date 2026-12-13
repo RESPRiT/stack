@@ -17,7 +17,7 @@ import (
 // without parsing human-readable listings.
 func cmdDepth(args []string) error {
 	fs := flag.NewFlagSet("depth", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "stack to measure")
 	total := fs.Bool("total", false, "sum across every stack in the session")
 	if err := fs.Parse(args); err != nil {

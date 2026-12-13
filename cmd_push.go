@@ -15,7 +15,7 @@ import (
 
 func cmdPush(args []string) error {
 	fs := flag.NewFlagSet("push", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "target stack (created on first push)")
 	ref := fs.String("ref", "", "attach a ref to the pushed item (\"-\" reads stdin)")
 	quiet := fs.Bool("quiet", false, "skip the context-switch header")

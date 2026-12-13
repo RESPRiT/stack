@@ -27,6 +27,11 @@ func cmdHook(args []string) error {
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
+	case "codex-start", "codex-end":
+		if len(rest) != 0 {
+			return fmt.Errorf("hook %s expects JSON on stdin and no arguments", sub)
+		}
+		return codexHook(sub, os.Stdin)
 	case "session-start":
 		return cmdHookSessionStart(rest)
 	case "session-end":

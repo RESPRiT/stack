@@ -14,7 +14,7 @@ import (
 // it with `stack depth`.
 func cmdOpen(args []string) error {
 	fs := flag.NewFlagSet("open", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	// `stack tui` falls through here outside a pane with its own flags;
 	// --placement only means something to a spawned pane.
 	_ = fs.String("placement", "", "ignored (set by the spawner for the pane itself)")

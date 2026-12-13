@@ -16,7 +16,7 @@ import (
 // session's record of finished topics; --all lists every mutation.
 func cmdHistory(args []string) error {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	all := fs.Bool("all", false, "list every op, not just pops")
 	verbose := fs.Bool("v", false, "also print each item's ref")
 	limit := fs.Int("n", 20, "show at most N entries (0 = all)")
@@ -87,7 +87,7 @@ func cmdHistory(args []string) error {
 // newest logged op by restoring the state it started from.
 func cmdUndo(args []string) error {
 	fs := flag.NewFlagSet("undo", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	force := fs.Bool("force", false, "restore even if the stack changed since the last op")
 	quiet := fs.Bool("quiet", false, "skip the context-switch header")
 	if err := fs.Parse(args); err != nil {

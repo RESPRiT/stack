@@ -156,6 +156,11 @@ func EnsureRunning(sessionID string) (bool, error) {
 	if b == nil {
 		return false, nil
 	}
+	// A Codex tool may inherit TMUX without the pane that launched the
+	// agent. A target-less split could land in another window.
+	if b.Pane() == "" && os.Getenv("CODEX_THREAD_ID") != "" {
+		return false, nil
+	}
 	panels, err := b.Panels(ScopeWindow)
 	if err != nil || len(panels) > 0 {
 		return false, err

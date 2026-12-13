@@ -21,7 +21,7 @@ func targetLabel(id, name string) string {
 
 func cmdPop(args []string) error {
 	fs := flag.NewFlagSet("pop", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "target stack")
 	quiet := fs.Bool("quiet", false, "skip the context-switch header")
 	if err := fs.Parse(args); err != nil {

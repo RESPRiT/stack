@@ -2,7 +2,7 @@
 //
 // Order of precedence:
 //  1. an explicit --session flag (passed in as `flag`)
-//  2. $CLAUDE_CODE_SESSION_ID — the canonical var exposed by Claude Code
+//  2. $CLAUDE_CODE_SESSION_ID or $CODEX_THREAD_ID (must agree if both set)
 //  3. $TEST_SESSION_ID — honored for manual testing
 //  4. the newest directory under ~/.stack/sessions/
 //
@@ -16,10 +16,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 )
 
-// Root returns ~/.stack/sessions, creating ~/.stack if needed.
+// FlagHelp describes the same session selection in every command.
+const FlagHelp = "session id (default: $CLAUDE_CODE_SESSION_ID or $CODEX_THREAD_ID, then $TEST_SESSION_ID or newest)"
+
+// Thread IDs become directory names. A malformed Codex value must not escape
+// the sessions directory or silently pick another session.
+var threadID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+
+func ValidThreadID(id string) bool { return threadID.MatchString(id) }
+
+// Root returns the path to ~/.stack/sessions.
 func Root() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -49,13 +59,24 @@ func Resolve(flag string) (id string, dir string, err error) {
 		d, err := Dir(flag)
 		return flag, d, err
 	}
-	// CLAUDE_CODE_SESSION_ID is the canonical var exposed by Claude Code;
-	// TEST_SESSION_ID is honored as a convenience for manual testing.
-	for _, k := range []string{"CLAUDE_CODE_SESSION_ID", "TEST_SESSION_ID"} {
-		if env := os.Getenv(k); env != "" {
-			d, err := Dir(env)
-			return env, d, err
+	// A nested agent can inherit its parent's environment. Neither ID
+	// reliably identifies the caller when they disagree.
+	id = os.Getenv("CLAUDE_CODE_SESSION_ID")
+	if thread := os.Getenv("CODEX_THREAD_ID"); thread != "" {
+		if !ValidThreadID(thread) {
+			return "", "", errors.New("invalid CODEX_THREAD_ID")
 		}
+		if id != "" && id != thread {
+			return "", "", errors.New("CLAUDE_CODE_SESSION_ID and CODEX_THREAD_ID disagree; specify --session")
+		}
+		id = thread
+	}
+	if id == "" {
+		id = os.Getenv("TEST_SESSION_ID")
+	}
+	if id != "" {
+		d, err := Dir(id)
+		return id, d, err
 	}
 	id, err = newestSession()
 	if err != nil {

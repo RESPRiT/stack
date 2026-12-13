@@ -1,10 +1,12 @@
 ---
 name: push
-description: Push a topic onto the current Claude Code session's stack so the agent (and any live `stack tui` panel) knows what's now the active focus. Invoke when starting a discrete sub-task whose progress should be visible in the stack.
+description: Push a topic onto the current coding session's stack so the agent (and any live `stack tui` panel) knows what's now the active focus. Invoke when starting a discrete sub-task whose progress should be visible in the stack.
 argument-hint: <topic>
 ---
 
-Run the following command via the Bash tool.
+In Codex, use the text after the skill name for `$ARGUMENTS`. Check that `CODEX_THREAD_ID` is set before running Stack. When both agent IDs are set or Stack predates 0.2.12, pass `--session "$CODEX_THREAD_ID"` after the subcommand to select this thread.
+
+Run the following command in the shell.
 
 ```
 stack push "$ARGUMENTS"
@@ -75,7 +77,7 @@ topic get no header; a rule that appears every turn marks nothing.
 
 ## When the agent should self-invoke
 
-Don't wait for the user to type `/push`. When you start a discrete sub-task whose state would be useful to track — kicking off a multi-step refactor, beginning a debugging investigation, taking on a side task — push it yourself via the Skill tool. The TUI shows the user what you're working on; an empty stack while you're deep in a sub-task is a missed signal.
+Don't wait for the user to type `/push`. When you start a discrete sub-task whose state would be useful to track — kicking off a multi-step refactor, beginning a debugging investigation, taking on a side task — run `stack push` for that topic. The TUI shows the user what you're working on; an empty stack while you're deep in a sub-task is a missed signal.
 
 Constraints:
 

@@ -12,7 +12,7 @@ import (
 
 func cmdLs(args []string) error {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "stack to list")
 	all := fs.Bool("all", false, "list every stack, main first")
 	verbose := fs.Bool("v", false, "also print each topic's ref on the following line")

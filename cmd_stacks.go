@@ -13,7 +13,7 @@ import (
 // depths, main first, then creation order.
 func cmdStacks(args []string) error {
 	fs := flag.NewFlagSet("stacks", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func cmdStacks(args []string) error {
 // here.
 func cmdRm(args []string) error {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

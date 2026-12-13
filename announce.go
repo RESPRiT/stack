@@ -33,11 +33,11 @@ func announceFocus(topics []store.Item) {
 	}
 }
 
-// agentCaller reports whether stdout is headed into a Claude Code tool
+// agentCaller reports whether stdout is headed into a Claude Code or Codex tool
 // result: the session env var is set and stdout isn't a terminal. A
 // human running stack in a shell gets the header without the trailer.
 func agentCaller() bool {
-	if os.Getenv("CLAUDE_CODE_SESSION_ID") == "" {
+	if os.Getenv("CLAUDE_CODE_SESSION_ID") == "" && os.Getenv("CODEX_THREAD_ID") == "" {
 		return false
 	}
 	fi, err := os.Stdout.Stat()

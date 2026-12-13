@@ -20,7 +20,7 @@ import (
 //   - `stack ref <pos> --clear` → remove the ref.
 func cmdRef(args []string) error {
 	fs := flag.NewFlagSet("ref", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "target stack")
 	if err := fs.Parse(args); err != nil {
 		return err

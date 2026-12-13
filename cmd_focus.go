@@ -20,7 +20,7 @@ import (
 // asked what it's working on.
 func cmdFocus(args []string) error {
 	fs := flag.NewFlagSet("focus", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "stack whose top to announce")
 	width := fs.Int("width", 0, "rule width in columns (default: measure the multiplexer pane)")
 	if err := fs.Parse(args); err != nil {

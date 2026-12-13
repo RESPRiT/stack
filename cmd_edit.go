@@ -28,7 +28,7 @@ func cmdEdit(args []string) error {
 
 func cmdEditRename(args []string) error {
 	fs := flag.NewFlagSet("edit rename", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "target stack")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -86,7 +86,7 @@ func editTarget(dir, id, name string) ([]store.Item, string, error) {
 
 func cmdEditMove(args []string) error {
 	fs := flag.NewFlagSet("edit move", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	name := fs.String("stack", store.Main, "target stack")
 	if err := fs.Parse(args); err != nil {
 		return err

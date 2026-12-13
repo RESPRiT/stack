@@ -18,7 +18,7 @@ import (
 // to the focus; `stack mv --to backlog` parks the current focus.
 func cmdMv(args []string) error {
 	fs := flag.NewFlagSet("mv", flag.ContinueOnError)
-	sess := fs.String("session", "", "session id (default: $CLAUDE_CODE_SESSION_ID or newest)")
+	sess := fs.String("session", "", session.FlagHelp)
 	from := fs.String("from", store.Main, "source stack")
 	to := fs.String("to", store.Main, "destination stack (created if new)")
 	quiet := fs.Bool("quiet", false, "skip the context-switch header")

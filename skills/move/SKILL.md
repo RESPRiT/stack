@@ -1,10 +1,12 @@
 ---
 name: move
-description: Move an item between the current Claude Code session's named stacks — promote a parked item to the main focus, or park the current focus onto a named stack — atomically, ref included. Invoke when an item should change stacks rather than being finished (/pop) or duplicated (/push).
+description: Move an item between the current coding session's named stacks — promote a parked item to the main focus, or park the current focus onto a named stack — atomically, ref included. Invoke when an item should change stacks rather than being finished (/pop) or duplicated (/push).
 argument-hint: "--from <stack> | --to <stack> [<pos>]"
 ---
 
-Run the resolved command via the Bash tool.
+In Codex, use the text after the skill name for `$ARGUMENTS`. Check that `CODEX_THREAD_ID` is set before running Stack. When both agent IDs are set or Stack predates 0.2.12, pass `--session "$CODEX_THREAD_ID"` after the subcommand to select this thread.
+
+Run the resolved command in the shell.
 
 ```
 stack mv [--from <name>] [--to <name>] [<pos>]
